@@ -53,6 +53,8 @@ struct ClientInner {
     steam_id: AtomicU64,
     session_id: AtomicI32,
     source_job_id: AtomicU64,
+    /// The country Steam placed the connection in at logon.
+    ip_country: OnceLock<String>,
 }
 
 pub struct SteamClient<S: Clone> {
@@ -111,6 +113,7 @@ impl SteamClient<Disconnected> {
             steam_id: AtomicU64::new(0),
             session_id: AtomicI32::new(0),
             source_job_id: AtomicU64::new(1),
+            ip_country: OnceLock::new(),
         });
 
         Ok((
@@ -134,6 +137,7 @@ impl SteamClient<Disconnected> {
             steam_id: AtomicU64::new(0),
             session_id: AtomicI32::new(0),
             source_job_id: AtomicU64::new(1),
+            ip_country: OnceLock::new(),
         });
 
         Ok((
@@ -308,6 +312,7 @@ impl SteamClient<Ready> {
                             .ok_or(ConnectionError::MissingField("eresult"))?,
                     )
                     .map_err(ConnectionError::LogonFailed)?;
+                    self.keep_ip_country(&resp);
 
                     if let Some(sid) = incoming.header.steamid {
                         self.inner.steam_id.store(sid, Ordering::Relaxed);
@@ -341,6 +346,7 @@ impl SteamClient<Ready> {
                                     .ok_or(ConnectionError::MissingField("eresult"))?,
                             )
                             .map_err(ConnectionError::LogonFailed)?;
+                            self.keep_ip_country(&resp);
 
                             if let Some(sid) = sub_msg.header.steamid {
                                 self.inner.steam_id.store(sid, Ordering::Relaxed);
@@ -525,7 +531,21 @@ impl SteamClient<Ready> {
     }
 }
 
+impl<S: Clone> SteamClient<S> {
+    fn keep_ip_country(&self, resp: &generated::CMsgClientLogonResponse) {
+        if let Some(country) = resp.ip_country_code.as_deref().filter(|c| !c.is_empty()) {
+            let _ = self.inner.ip_country.set(country.to_string());
+        }
+    }
+}
+
 impl SteamClient<LoggedIn> {
+    /// The country code Steam gave the connection at logon (`ip_country_code`),
+    /// the one its store prices and availability go by.
+    pub fn ip_country_code(&self) -> Option<&str> {
+        self.inner.ip_country.get().map(String::as_str)
+    }
+
     fn make_msg<'a>(&self, emsg: EMsg, body: &'a [u8]) -> ClientMsg<'a> {
         let mut msg = ClientMsg::with_body(emsg, body);
         msg.header.steamid = Some(self.inner.steam_id.load(Ordering::Relaxed));
