@@ -68,6 +68,9 @@ pub enum ConnectionError {
     #[error("branch password rejected for app {app_id}: {result:?}")]
     BranchPasswordRejected { app_id: AppId, result: EResultError },
 
+    #[error("free license request rejected: {result:?}")]
+    FreeLicenseRejected { result: EResultError },
+
     #[error("private branch {branch:?} of app {app_id} denied: {result:?}")]
     PrivateBranchDenied {
         app_id: AppId,

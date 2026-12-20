@@ -32,6 +32,8 @@ impl EMsg {
     pub const CHANNEL_ENCRYPT_RESPONSE: Self = Self(1304);
     pub const CHANNEL_ENCRYPT_RESULT: Self = Self(1305);
     pub const CLIENT_LOGON: Self = Self(5514);
+    pub const CLIENT_REQUEST_FREE_LICENSE: Self = Self(5572);
+    pub const CLIENT_REQUEST_FREE_LICENSE_RESPONSE: Self = Self(5573);
     pub const CLIENT_GET_DEPOT_DECRYPTION_KEY: Self = Self(5438);
     pub const CLIENT_GET_DEPOT_DECRYPTION_KEY_RESPONSE: Self = Self(5439);
     pub const CLIENT_CHECK_APP_BETA_PASSWORD: Self = Self(5450);

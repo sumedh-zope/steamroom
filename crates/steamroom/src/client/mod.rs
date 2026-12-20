@@ -7,6 +7,7 @@ use self::msg::ClientMsg;
 use crate::apps::AccessToken;
 use crate::apps::AppInfo;
 use crate::apps::BranchPasswordHash;
+use crate::apps::FreeLicense;
 use crate::apps::PackageInfo;
 use crate::apps::UnlockedBranch;
 use crate::auth::AuthClientId;
@@ -911,6 +912,47 @@ impl SteamClient<LoggedIn> {
         Ok(DepotKey(key))
     }
 
+    /// Ask Steam for the free licenses of `apps` (free-to-play games, demos,
+    /// free-to-keep promotions), adding them to the account. Apps with no
+    /// free license grant nothing; Steam refusing outright is
+    /// [`ConnectionError::FreeLicenseRejected`].
+    pub async fn request_free_license(&self, apps: &[AppId]) -> Result<FreeLicense, Error> {
+        let req = generated::CMsgClientRequestFreeLicense {
+            appids: apps.iter().map(|app| app.0).collect(),
+        };
+        let body = req.encode_to_vec();
+        let msg = self.make_msg(EMsg::CLIENT_REQUEST_FREE_LICENSE, &body);
+        self.inner.send_raw(&msg).await?;
+
+        loop {
+            let incoming = self.inner.recv_raw().await?;
+            if incoming.emsg == EMsg::CLIENT_REQUEST_FREE_LICENSE_RESPONSE {
+                return Self::parse_free_license_response(&incoming.body);
+            }
+            if incoming.emsg == EMsg::MULTI {
+                let msgs = multi::unpack_multi(&incoming.body)?;
+                for sub in msgs {
+                    let sub_msg = parse_incoming(&sub)?;
+                    if sub_msg.emsg == EMsg::CLIENT_REQUEST_FREE_LICENSE_RESPONSE {
+                        return Self::parse_free_license_response(&sub_msg.body);
+                    }
+                }
+            }
+        }
+    }
+
+    fn parse_free_license_response(body: &[u8]) -> Result<FreeLicense, Error> {
+        let resp = generated::CMsgClientRequestFreeLicenseResponse::decode(body)?;
+        // proto default: k_EResultFail
+        let code = resp.eresult.unwrap_or(2) as i32;
+        crate::enums::eresult(code)
+            .map_err(|result| ConnectionError::FreeLicenseRejected { result })?;
+        Ok(FreeLicense {
+            granted_packages: resp.granted_packageids.into_iter().map(PackageId).collect(),
+            granted_apps: resp.granted_appids.into_iter().map(AppId).collect(),
+        })
+    }
+
     /// Exchange a branch password for the branches it unlocks. One password
     /// can unlock several branches.
     pub async fn check_app_beta_password(
@@ -1226,6 +1268,36 @@ mod tests {
     use super::*;
 
     use crate::enums::EResultError;
+
+    #[test]
+    fn free_license_response_lists_what_was_granted() {
+        let body = generated::CMsgClientRequestFreeLicenseResponse {
+            eresult: Some(1),
+            granted_packageids: vec![17906],
+            granted_appids: vec![730],
+        }
+        .encode_to_vec();
+        let granted = SteamClient::<LoggedIn>::parse_free_license_response(&body).unwrap();
+        assert_eq!(granted.granted_packages, vec![PackageId(17906)]);
+        assert_eq!(granted.granted_apps, vec![AppId(730)]);
+    }
+
+    #[test]
+    fn refused_free_license_is_a_typed_rejection() {
+        let body = generated::CMsgClientRequestFreeLicenseResponse {
+            eresult: Some(2),
+            granted_packageids: Vec::new(),
+            granted_appids: Vec::new(),
+        }
+        .encode_to_vec();
+        let err = SteamClient::<LoggedIn>::parse_free_license_response(&body).unwrap_err();
+        assert!(matches!(
+            err,
+            Error::Connection(ConnectionError::FreeLicenseRejected {
+                result: EResultError::Fail,
+            })
+        ));
+    }
 
     #[test]
     fn wrong_branch_password_is_a_typed_rejection() {

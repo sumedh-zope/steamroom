@@ -47,6 +47,14 @@ pub struct UnlockedBranch {
     pub password_hash: BranchPasswordHash,
 }
 
+/// What a free license request granted. Both lists are empty when the apps
+/// have no free license to give (not free, or already owned).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FreeLicense {
+    pub granted_packages: Vec<crate::depot::PackageId>,
+    pub granted_apps: Vec<crate::depot::AppId>,
+}
+
 /// Failure decoding a PICS KV payload into a [`KeyValue`] tree.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
